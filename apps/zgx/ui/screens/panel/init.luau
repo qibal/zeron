@@ -356,7 +356,7 @@ function M.tab_with_file(key: string, path: string, except: string?): string?
 	return nil
 end
 
-function M.open_file(session: any, path: string, project: any?, at: any?)
+function M.open_file(session: any, path: string, project: any?, at: any?, new_tab: boolean?)
 	local k = state.key(session, project)
 	if not k then
 		return
@@ -368,7 +368,7 @@ function M.open_file(session: any, path: string, project: any?, at: any?)
 	if other then
 		state.activate(k, other)
 		shown = other
-	elseif active and active.kind == "files" and Files.show_in_tab(active.id, path) then
+	elseif not new_tab and active and active.kind == "files" and Files.show_in_tab(active.id, path) then
 		shown = active.id
 	else
 		shown = state.open(k, "files", { path = path })

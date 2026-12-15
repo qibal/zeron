@@ -137,7 +137,7 @@ function M.act(r: api.Resolution, ctx: any, mods: Mods?, raw: string?)
 	elseif kind == "workspace_file" and path then
 		local host: any = panel()
 		if host and host.open_file then
-			(host.open_file :: any)(panel_of(ctx), path, route.project:peek(), at_of(r))
+			(host.open_file :: any)(panel_of(ctx), path, route.project:peek(), at_of(r), true)
 		end
 	elseif kind == "workspace_dir" and path then
 		local host: any = panel()
