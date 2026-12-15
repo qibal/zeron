@@ -72,7 +72,14 @@ pub fn parse(target: &str, ctx: &ParseContext) -> Option<LinkRef> {
         return Some(non_path(raw, LinkKind::Unknown, raw.to_string()));
     }
 
-    if let Some(name) = scheme_name(body) {
+    let windows_path = windows_absolute(body)
+        .or_else(|| body.strip_prefix('/').and_then(windows_absolute));
+    let normalized;
+    if let Some(path) = windows_path {
+        normalized = path.replace('\\', "/");
+        body = &normalized;
+    }
+    if let Some(name) = scheme_name(body).filter(|_| windows_path.is_none()) {
         let rest = &body[name.len() + 1..];
         let position_like = position_shape(rest);
         if !position_like || NON_FILE_SCHEMES.iter().any(|s| name.eq_ignore_ascii_case(s)) {
@@ -96,7 +103,7 @@ pub fn parse(target: &str, ctx: &ParseContext) -> Option<LinkRef> {
     let absolute: Option<String>;
     let mut relative: Option<String> = None;
 
-    if path.starts_with('/') {
+    if path.starts_with('/') || windows_absolute(path).is_some() {
         if path.starts_with("//") || path == "/" || !clean(path) {
             return None;
         }
@@ -217,6 +224,13 @@ fn mention_ref(raw: &str, mention: &str) -> Option<LinkRef> {
 
 fn trim_ascii(s: &str) -> &str {
     s.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
+}
+
+fn windows_absolute(path: &str) -> Option<&str> {
+    let bytes = path.as_bytes();
+    (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\'))
+    .then_some(path)
 }
 
 fn clean(path: &str) -> bool {
@@ -372,6 +386,18 @@ mod tests {
         let r = parse("src/", &chat()).unwrap();
         assert!(r.dir);
         assert_eq!(r.written, "src");
+    }
+
+    #[test]
+    fn windows_drive_paths_are_absolute() {
+        for target in [
+            r"F:\Pinwin Studio v2\AGENTS.md",
+            "F:/Pinwin%20Studio%20v2/AGENTS.md",
+            "file:///F:/Pinwin%20Studio%20v2/AGENTS.md",
+        ] {
+            let parsed = parse(target, &chat()).unwrap();
+            assert_eq!(parsed.absolute.as_deref(), Some("F:/Pinwin Studio v2/AGENTS.md"));
+        }
     }
 
     #[test]
