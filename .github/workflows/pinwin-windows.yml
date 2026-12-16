@@ -9,6 +9,6 @@ jobs:
   windows:
     uses: ./.github/workflows/zgx-build.yml
     with:
-      version: '0.3.32-beta.1'
+      version: '0.3.32-beta.2'
       platforms: windows
       windows-feed: https://github.com/qibal/zeron/releases

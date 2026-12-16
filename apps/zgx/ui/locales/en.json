@@ -746,6 +746,7 @@
       }
     },
     "transcript": {
+      "edited_files": "Files edited in this turn ({n})",
       "copy_message": "Copy message",
       "switched": "Switched from {from} to {to}",
       "message_from": "Message from",
@@ -3413,6 +3414,8 @@
   },
   "panel": {
     "tab": {
+      "turn_edits": "Turn edits",
+      "turn_edit_diff": "Show edit diff",
       "plugin": "Plugin",
       "browser": "Browser",
       "files": "Files",

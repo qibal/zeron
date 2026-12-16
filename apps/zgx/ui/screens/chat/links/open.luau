@@ -62,6 +62,13 @@ local function panel_of(ctx: any): string
 	return ctx.panel or ctx.owner
 end
 
+function M.edits(ctx: any, reply: string, edits: { any })
+	local host = panel()
+	if host and host.open_turn_edits then
+		host.open_turn_edits(panel_of(ctx), ctx, reply, edits)
+	end
+end
+
 function M.web_owner(ctx: any): string?
 	return if ctx then panel_of(ctx) else nil
 end

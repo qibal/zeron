@@ -746,6 +746,7 @@
       }
     },
     "transcript": {
+      "edited_files": "本轮编辑的文件（{n}）",
       "copy_message": "拷贝消息",
       "switched": "已从 {from} 切换到 {to}",
       "message_from": "消息来自",
@@ -3413,6 +3414,8 @@
   },
   "panel": {
     "tab": {
+      "turn_edits": "本轮编辑",
+      "turn_edit_diff": "显示编辑差异",
       "plugin": "插件",
       "browser": "浏览器",
       "files": "文件",

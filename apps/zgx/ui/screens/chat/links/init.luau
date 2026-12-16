@@ -26,6 +26,7 @@ export type View = {
 	web_owner: () -> string?,
 	open: (target: string, mods: Open.Mods?, source: string?) -> (),
 	open_path: (target: string, mods: Open.Mods?) -> (),
+	open_edits: (reply: string, edits: { any }) -> (),
 	link_menu: (target: string) -> Links.Menu?,
 	path_menu: (target: string) -> Links.Menu?,
 	open_code: (target: string, mods: Open.Mods?) -> (),
@@ -138,6 +139,12 @@ function M.for_view(ctx: Context.Ctx | () -> Context.Ctx?, opts: ViewOptions?): 
 		end,
 		open = open,
 		open_path = open_path,
+		open_edits = function(reply: string, edits: { any })
+			local c = current()
+			if c then
+				Open.edits(c, reply, edits)
+			end
+		end,
 		open_code = open_code,
 		code_menu = code_menu,
 		code_tip = function(target: string): any
