@@ -150,8 +150,10 @@ function M.act(r: api.Resolution, ctx: any, mods: Mods?, raw: string?)
 		local host: any = panel()
 		if host and host.reveal_dir and ctx.in_panel ~= false then
 			(host.reveal_dir :: any)(panel_of(ctx), path, route.project:peek())
+		elseif ctx.root then
+			open_host_file(ctx, r, whole(ctx, path))
 		else
-			say(ui.t("chat.links.folder_here", { name = base_name(path) }), "neutral", if ctx.in_panel == false then whole(ctx, path) else path)
+			say(ui.t("chat.links.folder_here", { name = base_name(path) }), "neutral", path)
 		end
 	elseif (kind == "outside_file" or kind == "remote_outside") and path then
 		open_host_file(ctx, r)

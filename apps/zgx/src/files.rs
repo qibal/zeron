@@ -98,6 +98,21 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
         async move { f.attachment(arg).await }
     });
     let f = files.clone();
+    host.async_action("files.open_media", move |arg| {
+        let f = f.clone();
+        async move { f.open_media(arg).await }
+    });
+    host.async_action("files.close_media", move |arg| async move {
+        engine::get().call("CloseHostMedia", json!({ "token": text(arg.field("token")) }))
+            .await.map_err(|error| host_file_error(&error))?;
+        Ok(Value::Nil)
+    });
+    let f = files.clone();
+    host.async_action("files.list_host_directory", move |arg| {
+        let f = f.clone();
+        async move { f.list_host_directory(arg).await }
+    });
+    let f = files.clone();
     host.async_action("files.image", move |arg| {
         let f = f.clone();
         async move { f.image(arg).await }
@@ -726,6 +741,40 @@ impl Files {
         Ok(metadata_value(&paths_metadata(target, &paths).await?))
     }
 
+    async fn open_media(&self, arg: Value) -> Result<Value, String> {
+        let target = arg.field("target").ok_or("no target")?;
+        if !self.is_local(target).await {
+            return Err("Playback is available on the device that has the file.".into());
+        }
+        let root = opt_text(target.field("root"));
+        let path = absolutize(root.as_deref(), &text(arg.field("path"))).ok_or("no_root")?;
+        let reply = engine::get().call("OpenHostMedia", json!({ "path": path }))
+            .await.map_err(|error| host_file_error(&error))?;
+        Ok(Value::record([
+            ("url", json_text(&reply, "url")),
+            ("token", json_text(&reply, "token")),
+        ]))
+    }
+
+    async fn list_host_directory(&self, arg: Value) -> Result<Value, String> {
+        let target = arg.field("target").ok_or("no target")?;
+        let path = text(arg.field("path"));
+        let mut params = json!({ "path": path });
+        if let Some(device) = route_to(opt_text(target.field("device"))).await {
+            params["targetDeviceId"] = json!(device);
+        }
+        let reply = engine::get().call("ListHostDirectory", params)
+            .await.map_err(|error| host_file_error(&error))?;
+        let entries = reply["entries"].as_array().ok_or("Missing directory entries")?;
+        Ok(Value::record([
+            ("entries", list(entries.iter().map(|entry| Value::record([
+                ("name", json_text(entry, "name")),
+                ("directory", Value::Bool(entry["directory"].as_bool().unwrap_or(false))),
+            ])).collect())),
+            ("truncated", Value::Bool(reply["truncated"].as_bool().unwrap_or(false))),
+        ]))
+    }
+
     async fn read_host(&self, arg: Value) -> Result<Value, String> {
         let target = arg.field("target").ok_or("no target")?;
         let path = text(arg.field("path"));
@@ -1292,6 +1341,14 @@ fn absolutize(root: Option<&str>, path: &str) -> Option<String> {
         return Some(path.to_string());
     }
     let root = root.filter(|r| !r.is_empty())?;
+    if let Some(drive) = root.strip_prefix(r"\\?\").filter(|p| {
+        let bytes = p.as_bytes();
+        bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+            && matches!(bytes[2], b'/' | b'\\')
+    }) {
+        let drive = drive.replace('\\', "/");
+        return Some(format!("{}/{path}", drive.trim_end_matches('/')));
+    }
     Some(format!("{}/{path}", root.trim_end_matches('/')))
 }
 

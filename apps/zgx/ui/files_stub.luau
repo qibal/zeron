@@ -347,6 +347,31 @@ stub.read_cached = function(src: string): any
 	end
 	return settle({ base64 = BINARY_BASE64 })
 end
+stub.list_host_directory = function(target: api.Target, path: string): any
+	note(`list_host_directory:{target.device or "here"}:{path}`)
+	if path == "/tmp/outside/dir" then
+		return settle({ entries = { { name = "nested", directory = true } }, truncated = false })
+	elseif path == "/tmp/outside/dir/nested" then
+		return settle({ entries = { { name = "song.mp3", directory = false } }, truncated = false })
+	end
+	return settle(nil, "not_a_file")
+end
+stub.metadata = function(_target: api.Target, paths: { string }): any
+	local result = {}
+	for _ in paths do
+		table.insert(result, { kind = "file", size = 50 * 1024 * 1024 })
+	end
+	return settle(result)
+end
+stub.open_media = function(_target: api.Target, path: string): any
+	note(`open_media:{path}`)
+	return settle({ url = "http://127.0.0.1:3211/1234-5678", token = "1234-5678" })
+end
+stub.close_media = function(token: string): any
+	note(`close_media:{token}`)
+	return settle(nil)
+end
+
 stub.read_host = function(target: api.Target, path: string): any
 	note(`read_host:{target.device or "here"}:{path}`)
 	if target.device == "off" then

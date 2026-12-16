@@ -3,6 +3,7 @@ local ds = require("@ds")
 local FileViewer = require("@ds/file_viewer")
 local api = require("@app/screens/files/api")
 local Media = require("@app/screens/files/media")
+local HostDirectory = require("@app/screens/panel/host_directory")
 local paths = require("@app/screens/files/paths")
 local Download = require("@app/screens/files/download")
 
@@ -108,12 +109,15 @@ local function on_this_mac(device: string?): boolean
 	return M.device(device) == nil
 end
 
-M.Tab = ui.component(function(props: { tab: string, path: string, device: string?, project: any?, session: any?, escape_hint: string? }): Node
+M.Tab = ui.component(function(props: { tab: string, path: string, device: string?, project: any?, session: any?, escape_hint: string?, open_child: ((string) -> ())? }): Node
 	local id, path, device = props.tab, props.path, M.device(props.device)
 	local chat = paths.target_of(props.project, props.session)
 	local target: api.Target = { chat = if chat then chat.chat else nil, device = device }
 
 	local doc = ui.use_state(nil :: Doc?)
+	local directory = ui.use_state(nil :: api.Directory?)
+	local folder = ui.use_state(path)
+	local trail = ui.use_state({} :: { string })
 	local here = ui.use_state(on_this_mac(device))
 	local can_open = ui.use_state(false)
 	local absolute = ui.use_state(path)
@@ -127,6 +131,33 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 	ui.on_cleanup(function()
 		generation += 1
 	end)
+	local function load_directory(next_path: string, history: { string })
+		generation += 1
+		local mine = generation
+		api.list_host_directory(target, next_path):after(function(listing: api.Directory)
+			if mine ~= generation then
+				return
+			end
+			ui.batch(function()
+				trouble:set(nil)
+				folder:set(next_path)
+				trail:set(history)
+				absolute:set(next_path)
+				can_open:set(on_this_mac(device))
+				directory:set(listing)
+			end)
+		end, function(err: any)
+			if mine ~= generation then
+				return
+			end
+			if directory:peek() then
+				trouble:set({ what = "files.workspace.not_opened", why = message(err) })
+			else
+				local d = error_doc(path, err)
+				doc:set(d)
+			end
+		end)
+	end
 	local function load()
 		generation += 1
 		local mine = generation
@@ -181,8 +212,34 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 				end
 			end)
 		end
+		if Media.supports(path) and on_this_mac(device) then
+			local function player(size: number?)
+				if mine == generation then
+					can_open:set(true)
+					doc:set({ path = path, state = "binary", absolute = path, size = size })
+				end
+			end
+			api.metadata(target, { path }):after(function(entries: any)
+				if mine ~= generation then
+					return
+				end
+				local item = entries[1]
+				if item and item.kind == "dir" then
+					load_directory(path, {})
+				else
+					player(if item then item.size else nil)
+				end
+			end, function()
+				player(nil)
+			end)
+			return
+		end
 		api.read_host(target, path):after(function(f: api.File)
 			if mine ~= generation then
+				return
+			end
+			if f.readonly == "notRegularFile" then
+				load_directory(path, {})
 				return
 			end
 			local d, open, binary = doc_of(path, f)
@@ -193,6 +250,10 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 			end
 		end, function(err: any)
 			if mine ~= generation then
+				return
+			end
+			if message(err) == "not_a_file" then
+				load_directory(path, {})
 				return
 			end
 			local d, open = error_doc(path, err)
@@ -245,7 +306,7 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 		end, ds.Badge { ui.t("panel.host_file.other_device"), size = "sm" }),
 		ui.div { grow = 1 },
 		ui.show(openable, ds.Button {
-			ui.t("ds.file_viewer.reveal"),
+			ui.t("ds.file_viewer.reveal", { platform = ds.Locale.platform() }),
 			tone = "ghost",
 			size = "sm",
 			on_click = function()
@@ -309,24 +370,48 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 		min_h = 0,
 		bar,
 		notice,
-		FileViewer {
-			id = "host-file-viewer",
-			doc = doc,
-			media_preview = function(file: string): Node?
-				return if Media.supports(file) then Media.Player { id = id, target = target, path = file } else nil
-			end,
-			readonly = true,
-			head = "path",
-			limit = LIMIT,
-			reveal_line = reveal_line,
-			escape_hint = props.escape_hint,
-			on_retry = function()
-				load()
-			end,
-			w_full = true,
-			grow = 1,
-			min_h = 0,
-		},
+		ui.presence(function(): string
+			return if directory:get() then "folder" else "file"
+		end, function(kind: string): Node
+			if kind == "folder" then
+				return HostDirectory {
+					read = directory,
+					folder = folder,
+					can_back = function(): boolean return #trail:get() > 0 end,
+					back = function()
+						local history = table.clone(trail:peek())
+						local prev = table.remove(history)
+						if prev then
+							load_directory(prev, history)
+						end
+					end,
+					open_dir = function(next_path: string)
+						local history = table.clone(trail:peek())
+						table.insert(history, folder:peek())
+						load_directory(next_path, history)
+					end,
+					open_file = props.open_child or function() end,
+				}
+			end
+			return FileViewer {
+				id = "host-file-viewer",
+				doc = doc,
+				on_media_preview = function(file: string): Node?
+					return if Media.supports(file, true) and on_this_mac(device) then Media.Player { id = id, target = target, path = file } else nil
+				end,
+				readonly = true,
+				head = "path",
+				limit = LIMIT,
+				reveal_line = reveal_line,
+				escape_hint = props.escape_hint,
+				on_retry = function()
+					load()
+				end,
+				w_full = true,
+				grow = 1,
+				min_h = 0,
+			}
+		end, { w_full = true, grow = 1, min_h = 0 }),
 	}
 end)
 

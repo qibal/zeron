@@ -2575,6 +2575,7 @@ fn forwardable(method: &str) -> bool {
             | methods::SEARCH_WORKSPACE_FILES
             | methods::WARM_WORKSPACE_SEARCH
             | methods::GET_PATHS_METADATA
+            | methods::LIST_HOST_DIRECTORY
             | methods::READ_HOST_FILE
             | methods::READ_HOST_FILE_CHUNK
             | methods::SEARCH_WORKSPACE_CONTENT
@@ -5427,6 +5428,37 @@ impl RpcService for EngineRpc {
                     Ok(file) => RpcReply::value(&file),
                     Err(error) => Err(error.into()),
                 }
+            }
+            methods::OPEN_HOST_MEDIA => {
+                let request: zeron_proto::ReadHostFileRequest = parse_params(params)?;
+                let repos = self.repos.clone();
+                let (file, length, mime) = host_path_blocking("media open timed out", move || {
+                    let policy = crate::host_paths::HostPathPolicy::from_repos(&repos);
+                    crate::host_paths::open_media(&policy, &request.path)
+                })
+                .await?
+                .map_err(RpcError::from)?;
+                let (token, url) = self.media_streams.open(file, length, mime).await
+                    .map_err(|err| RpcError::Failed(err.to_string()))?;
+                RpcReply::value(&serde_json::json!({ "token": token, "url": url }))
+            }
+            methods::CLOSE_HOST_MEDIA => {
+                let token = params.get("token").and_then(serde_json::Value::as_str)
+                    .and_then(|token| uuid::Uuid::parse_str(token).ok())
+                    .ok_or_else(|| RpcError::BadParams("missing media token".into()))?;
+                self.media_streams.close(token);
+                RpcReply::value(&true)
+            }
+            methods::LIST_HOST_DIRECTORY => {
+                let request: zeron_proto::ReadHostFileRequest = parse_params(params)?;
+                let repos = self.repos.clone();
+                let listing = host_path_blocking("directory listing timed out", move || {
+                    let policy = crate::host_paths::HostPathPolicy::from_repos(&repos);
+                    crate::host_paths::list_directory(&policy, &request.path)
+                })
+                .await?
+                .map_err(RpcError::from)?;
+                RpcReply::value(&listing)
             }
             methods::READ_HOST_FILE_CHUNK => {
                 let request: zeron_proto::ReadHostFileChunkRequest = parse_params(params)?;

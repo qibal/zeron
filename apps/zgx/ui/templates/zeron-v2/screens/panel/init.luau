@@ -412,9 +412,7 @@ function M.reveal_dir(owner: any, path: string, project: any?)
 		dir = ""
 	end
 	local shown = files_tab(k)
-	if dir ~= "" then
-		Files.show_dir(shown, dir)
-	end
+	Files.show_dir(shown, dir)
 	local set_files = (if shell_view then shell_view.set_files else nil) :: ((boolean) -> ())?
 	if set_files then
 		set_files(true)
@@ -1200,6 +1198,12 @@ M.Panel = ui.component(function(props: Props): Node
 				tab = tab.id,
 				path = tab.path or "",
 				device = tab.device,
+				open_child = function(path: string)
+					local chat = string.match(k, "^chat:(.+)$")
+					if chat then
+						M.open_host_file(chat, path, tab.device)
+					end
+				end,
 				project = project,
 				session = session,
 				escape_hint = ui.t("panel.escape_hint"):get(),

@@ -3,6 +3,7 @@
 local FileTree = require("@ds/file_tree")
 local FileViewer = require("@ds/file_viewer")
 local api = require("@app/screens/files/api")
+local Media = require("@app/screens/files/media")
 local prefs = require("@app/screens/settings/prefs")
 
 local function shown(e: api.Entry): boolean
@@ -724,6 +725,10 @@ function M.open(v: View, path: string?)
 	local size = if id then w.model.nodes[id].size else nil
 	v.doc:set({ path = path, state = "loading", size = size, absolute = absolute(w, path) })
 	if w.creating[path] then
+		return
+	end
+	if Media.supports(path) and w.target.root and (w.here:peek() or w.target.device == nil) then
+		v.doc:set({ path = path, state = "binary", size = size, absolute = absolute(w, path) })
 		return
 	end
 	api.read(w.target, path):after(function(f: api.File)

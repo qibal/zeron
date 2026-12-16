@@ -2,89 +2,95 @@ local api = require("@app/screens/files/api")
 local browser = require("@app/screens/panel/browser_api")
 
 local M = {}
-local MIME = {
-	wav = "audio/wav", mp3 = "audio/mpeg", m4a = "audio/mp4",
-	aac = "audio/aac", ogg = "audio/ogg", opus = "audio/ogg",
-	flac = "audio/flac", mp4 = "video/mp4", webm = "video/webm", mov = "video/quicktime",
+local STREAMED = {
+	mp3 = true, wav = true, flac = true, m4a = true, aac = true, ogg = true, opus = true,
+	mp4 = true, m4v = true, webm = true, mov = true,
+	bmp = true, avif = true, ico = true,
 }
+local RASTER = { png = true, jpg = true, jpeg = true, gif = true, webp = true }
 
-local function mime_of(path: string): string?
-	return MIME[string.lower(string.match(path, "%.([^%.\\/]+)$") or "")]
+local function ext(path: string): string
+	return string.lower(string.match(path, "%.([^%.\\/]+)$") or "")
 end
 
-function M.supports(path: string): boolean
-	return mime_of(path) ~= nil
+function M.supports(path: string, raster: boolean?): boolean
+	local suffix = ext(path)
+	return STREAMED[suffix] == true or (raster == true and RASTER[suffix] == true)
 end
-
-local PAGE = [[<!doctype html>
-<meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:">
-<style>
-  body { margin: 0; color: #ddd; background: #202024; font: 14px system-ui; }
-  main { padding: 16px; text-align: center; }
-  audio, video { width: 100%; max-height: calc(100vh - 32px); }
-</style>
-<main id="preview">Loading media...</main>
-<script>
-  const preview = document.getElementById('preview');
-  window.showMediaError = message => { preview.textContent = message; };
-  window.showMedia = (mime, data) => {
-    const player = document.createElement(mime.startsWith('audio/') ? 'audio' : 'video');
-    player.controls = true;
-    player.preload = 'metadata';
-    player.addEventListener('error', () => {
-      URL.revokeObjectURL(player.src);
-      showMediaError('This file could not be played. Try opening it in your media player.');
-    });
-    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-    player.src = URL.createObjectURL(new Blob([bytes], {type: mime}));
-    preview.replaceChildren(player);
-  };
-  window.zgx.postMessage({ kind: 'media-ready' });
-</script>]]
 
 M.Player = ui.component(function(props: { id: string, target: api.Target, path: string }): Node
-	local web = browser.web("media-preview:" .. props.id, { profile = "ephemeral" })
-	local started = false
+	local web = browser.web("file-media:" .. props.id, { profile = "ephemeral" })
+	local token: string? = nil
 	local alive = true
+	local error_message = ui.use_state(nil :: string?)
+	local ready = ui.use_state(false)
+
+	local function close(value: string)
+		api.close_media(value):after(function() end, function() end)
+	end
+
 	ui.on_cleanup(function()
 		alive = false
 		web:close()
+		if token then
+			close(token)
+		end
 	end)
-	return browser.view {
-		web = web,
-		html = PAGE,
-		w_full = true,
-		grow = 1,
-		min_h = 0,
-		on_message = function(message: any, _origin: string, main_frame: boolean)
-			if not main_frame or started or type(message) ~= "table" or message.kind ~= "media-ready" then
+	ui.after(0, function()
+		if not alive then
+			return
+		end
+		api.open_media(props.target, props.path):after(function(result: any)
+			local lease = result.token
+			local url = result.url
+			if type(lease) ~= "string" then
+				if alive then
+					error_message:set(ui.t("panel.host_file.media_failed"):get())
+				end
 				return
 			end
-			started = true
-			local mime = mime_of(props.path)
-			api.read_bytes(props.target, props.path, true):after(function(file: any)
-				if not alive then
-					return
-				end
-				local data = file.base64
-				if not mime or type(data) ~= "string" or string.find(data, "[^%w+/=]") then
-					web:run("showMediaError('The media preview could not read this file.');")
-					return
-				end
-				web:run("showMedia('" .. mime .. "','" .. data .. "');")
-			end, function(reason: any)
+			if not alive or type(url) ~= "string" or not string.match(url, "^http://127%.0%.0%.1:%d+/[%x%-]+$") then
+				close(lease)
 				if alive then
-					local code = if type(reason) == "table" then reason.message else reason
-					if code == "too_large" then
-						web:run("showMediaError('Preview supports media up to 10 MiB. Open this file in your media player.');")
-					else
-						web:run("showMediaError('The media preview could not read this file.');")
-					end
+					error_message:set(ui.t("panel.host_file.media_failed"):get())
 				end
-			end)
-		end,
-	}
+				return
+			end
+			token = lease
+			web:load(url)
+			ready:set(true)
+		end, function(err: any)
+			if alive then
+				local reason = if type(err) == "table" then err.message else err
+				error_message:set(tostring(reason))
+			end
+		end)
+	end)
+
+	return ui.presence(function(): string
+		return if error_message:get() then "error" elseif ready:get() then "player" else "loading"
+	end, function(state: string): Node
+		if state == "player" then
+			return browser.view {
+				id = "file-media-" .. props.id,
+				web = web,
+				w_full = true,
+				grow = 1,
+				min_h = 0,
+				on_error = function(_url: string, why: string)
+					error_message:set(why)
+				end,
+			}
+		end
+		return ui.column {
+			w_full = true,
+			grow = 1,
+			items = "center",
+			justify = "center",
+			p = "$space.4",
+			ui.text { if state == "error" then (error_message:peek() or "") else ui.t("panel.host_file.media_loading"), color = "$text.tertiary" },
+		}
+	end, { w_full = true, grow = 1, min_h = 0 })
 end)
 
 return M
