@@ -449,6 +449,106 @@ fn open_matching(
     Ok((bytes, opened))
 }
 
+fn host_io(error: std::io::Error) -> HostFileError {
+    match error.kind() {
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => HostFileError::NotFound,
+        _ => HostFileError::Io(error.to_string()),
+    }
+}
+
+pub(crate) fn open_media(
+    policy: &HostPathPolicy,
+    written: &str,
+) -> Result<(std::fs::File, u64, &'static str), HostFileError> {
+    let canonical = policy.resolve(written).map_err(HostFileError::Rejected)?;
+    let before = std::fs::symlink_metadata(&canonical).map_err(host_io)?;
+    if !before.is_file() {
+        return Err(HostFileError::NotAFile);
+    }
+    let mime = media_mime(&canonical)
+        .ok_or_else(|| HostFileError::Io("Unsupported media format.".to_string()))?;
+    let (file, opened) = open_verified(&canonical, &before, u64::MAX)?;
+    let handle = same_file::Handle::from_file(file.try_clone().map_err(host_io)?).map_err(host_io)?;
+    let (current, _) = zeron_harness::bounded_file::open(&canonical, u64::MAX).map_err(host_io)?;
+    let current = same_file::Handle::from_file(current).map_err(host_io)?;
+    let after = std::fs::symlink_metadata(&canonical).map_err(host_io)?;
+    if handle != current || !crate::workspace_files::same_file_revision(&opened, &after)
+        || policy.resolve(written).ok().as_deref() != Some(canonical.as_path())
+    {
+        return Err(HostFileError::Io(CHANGED_MESSAGE.into()));
+    }
+    Ok((file, opened.len(), mime))
+}
+
+fn media_mime(path: &Path) -> Option<&'static str> {
+    Some(match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "ogg" | "opus" => "audio/ogg",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
+#[derive(serde::Serialize)]
+pub(crate) struct HostDirectory {
+    entries: Vec<HostDirectoryEntry>,
+    truncated: bool,
+}
+
+#[derive(serde::Serialize)]
+struct HostDirectoryEntry {
+    name: String,
+    directory: bool,
+}
+
+pub(crate) fn list_directory(
+    policy: &HostPathPolicy,
+    written: &str,
+) -> Result<HostDirectory, HostFileError> {
+    const LIMIT: usize = 2_000;
+    let canonical = policy.resolve(written).map_err(HostFileError::Rejected)?;
+    let before = std::fs::symlink_metadata(&canonical).map_err(host_io)?;
+    if !before.is_dir() {
+        return Err(HostFileError::NotAFile);
+    }
+    let mut entries = Vec::new();
+    let mut truncated = false;
+    for entry in std::fs::read_dir(&canonical).map_err(host_io)? {
+        let entry = entry.map_err(host_io)?;
+        let kind = entry.file_type().map_err(host_io)?;
+        if !kind.is_file() && !kind.is_dir() {
+            continue;
+        }
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        if entries.len() == LIMIT {
+            truncated = true;
+            break;
+        }
+        entries.push(HostDirectoryEntry { name, directory: kind.is_dir() });
+    }
+    let after = std::fs::symlink_metadata(&canonical).map_err(host_io)?;
+    if !crate::workspace_files::same_file_revision(&before, &after)
+        || policy.resolve(written).ok().as_deref() != Some(canonical.as_path())
+    {
+        return Err(HostFileError::Io(CHANGED_MESSAGE.into()));
+    }
+    entries.sort_by(|a, b| b.directory.cmp(&a.directory).then_with(|| a.name.cmp(&b.name)));
+    Ok(HostDirectory { entries, truncated })
+}
+
 fn mime_by_ext(path: &Path) -> Option<String> {
     let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
         "png" => "image/png",
@@ -546,6 +646,30 @@ mod tests {
 
     fn data_dir() -> tempfile::TempDir {
         tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn opens_large_media_and_lists_a_host_folder_through_the_policy() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("preview");
+        let data = temp.path().join("engine");
+        std::fs::create_dir_all(root.join("nested")).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let file = root.join("large.mp3");
+        let size = 12 * 1024 * 1024;
+        std::fs::File::create(&file).unwrap().set_len(size).unwrap();
+        let guard = HostPathPolicy::new(&data, []);
+        let (_, length, mime) = open_media(&guard, file.to_str().unwrap()).unwrap();
+        assert_eq!((length, mime), (size, "audio/mpeg"));
+        let listed = list_directory(&guard, root.to_str().unwrap()).unwrap();
+        assert_eq!(listed.entries.len(), 2);
+        assert_eq!(listed.entries[0].name, "nested");
+        assert!(listed.entries[0].directory);
+        assert_eq!(listed.entries[1].name, "large.mp3");
+        assert!(!listed.entries[1].directory);
+        assert!(!listed.truncated);
+        assert!(list_directory(&guard, data.to_str().unwrap()).is_err());
+        assert!(list_directory(&guard, file.to_str().unwrap()).is_err());
     }
 
     fn policy(dir: &Path) -> HostPathPolicy {

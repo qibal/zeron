@@ -197,12 +197,14 @@ local function folder(w: Workspace, v: View, props: Props, here: () -> Where?): 
 		if want then
 			ui.batch(function()
 				Workspace.dirs:set_key(v.id, nil)
-				Workspace.place_dir(w, want)
+				if want ~= "" then
+					Workspace.place_dir(w, want)
+				end
 				tree_shown:set(true)
 				if FilesPane.narrow(w.pane_room:peek()) then
 					tree_over:set(true)
 				end
-				v.reveal:set(want)
+				v.reveal:set(if want == "" then nil else want)
 			end)
 		end
 	end)
@@ -369,7 +371,7 @@ local function folder(w: Workspace, v: View, props: Props, here: () -> Where?): 
 			},
 			doc = v.doc,
 			media_preview = function(path: string): Node?
-				return if Media.supports(path) then Media.Player { id = v.id, target = w.target, path = path } else nil
+				return if Media.supports(path, true) and (w.here:peek() or w.target.device == nil) then Media.Player { id = v.id, target = w.target, path = path } else nil
 			end,
 			drafts = w.drafts,
 			places = w.places,

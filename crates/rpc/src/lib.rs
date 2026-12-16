@@ -136,6 +136,9 @@ pub mod methods {
     pub const WARM_WORKSPACE_SEARCH: &str = "WarmWorkspaceSearch";
     pub const GET_PATHS_METADATA: &str = "GetPathsMetadata";
     pub const READ_HOST_FILE: &str = "ReadHostFile";
+    pub const OPEN_HOST_MEDIA: &str = "OpenHostMedia";
+    pub const CLOSE_HOST_MEDIA: &str = "CloseHostMedia";
+    pub const LIST_HOST_DIRECTORY: &str = "ListHostDirectory";
     pub const READ_HOST_FILE_CHUNK: &str = "ReadHostFileChunk";
     pub const SEARCH_WORKSPACE_CONTENT: &str = "SearchWorkspaceContent";
     pub const READ_WORKSPACE_IMAGE: &str = "ReadWorkspaceImage";

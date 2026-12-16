@@ -58,6 +58,10 @@ function M.read(target: Target, path: string): any
 	return ui.call("files.read", { target = target, path = path })
 end
 
+function M.metadata(target: Target, paths: { string }): any
+	return ui.call("files.metadata", { target = target, paths = paths })
+end
+
 function M.read_host(target: Target, path: string): any
 	return ui.call("files.read_host", { target = target, path = path })
 end
@@ -89,6 +93,20 @@ end
 
 function M.create(target: Target, path: string, dir: boolean, checkout: string): any
 	return ui.call("files.create", { target = target, path = path, dir = dir, checkout = checkout })
+end
+
+function M.open_media(target: Target, path: string): any
+	return ui.call("files.open_media", { target = target, path = path })
+end
+
+function M.close_media(token: string): any
+	return ui.call("files.close_media", { token = token })
+end
+
+export type Directory = { entries: { { name: string, directory: boolean } }, truncated: boolean }
+
+function M.list_host_directory(target: Target, path: string): any
+	return ui.call("files.list_host_directory", { target = target, path = path })
 end
 
 function M.read_bytes(target: Target, path: string, data: boolean?): any

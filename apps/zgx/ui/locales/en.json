@@ -3625,6 +3625,11 @@
       "previews_unavailable": "Local previews aren't available right now"
     },
     "host_file": {
+      "media_loading": "Opening media…",
+      "media_failed": "This media file could not be opened.",
+      "directory_back": "Back",
+      "directory_empty": "This folder is empty.",
+      "directory_truncated": "Showing the first 2,000 entries.",
       "outside": "Outside the chat's folder",
       "other_device": "On another device",
       "not_found": "That file isn't there any more.",

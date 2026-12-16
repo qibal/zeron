@@ -3625,6 +3625,11 @@
       "previews_unavailable": "本地预览暂时不可用"
     },
     "host_file": {
+      "media_loading": "正在打开媒体…",
+      "media_failed": "无法打开此媒体文件。",
+      "directory_back": "返回",
+      "directory_empty": "此文件夹为空。",
+      "directory_truncated": "显示前 2,000 项。",
       "outside": "不在聊天文件夹内",
       "other_device": "在另一台设备上",
       "not_found": "该文件已不存在。",

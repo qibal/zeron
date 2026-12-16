@@ -57,6 +57,7 @@ pub mod local_import;
 pub mod keep_running;
 pub mod heap;
 pub mod host_paths;
+mod media_streams;
 pub mod managed;
 pub mod mcp_servers;
 mod hosted_models;
@@ -173,6 +174,7 @@ pub struct EngineCore {
     pub registry: Arc<HarnessRegistry>,
     pub repos: Repos,
     pub workspace_files: WorkspaceFiles,
+    media_streams: media_streams::MediaStreams,
     pub terminals: Terminals,
     pub commands: commands::Commands,
     pub remote_terminals: remote_terminals::RemoteTerminals,
@@ -459,6 +461,7 @@ impl EngineCore {
             registry,
             repos,
             workspace_files,
+            media_streams: Default::default(),
             terminals,
             commands,
             remote_terminals: Default::default(),
