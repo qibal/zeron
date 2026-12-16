@@ -370,7 +370,7 @@ local function folder(w: Workspace, v: View, props: Props, here: () -> Where?): 
 				end),
 			},
 			doc = v.doc,
-			media_preview = function(path: string): Node?
+			on_media_preview = function(path: string): Node?
 				return if Media.supports(path, true) and (w.here:peek() or w.target.device == nil) then Media.Player { id = v.id, target = w.target, path = path } else nil
 			end,
 			drafts = w.drafts,

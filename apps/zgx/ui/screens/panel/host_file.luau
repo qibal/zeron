@@ -396,7 +396,7 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 			return FileViewer {
 				id = "host-file-viewer",
 				doc = doc,
-				media_preview = function(file: string): Node?
+				on_media_preview = function(file: string): Node?
 					return if Media.supports(file, true) and on_this_mac(device) then Media.Player { id = id, target = target, path = file } else nil
 				end,
 				readonly = true,
