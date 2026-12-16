@@ -168,6 +168,14 @@ enum Plan {
 }
 
 fn join(root: &str, rest: &str) -> String {
+    let root = if let Some(root) = root.strip_prefix(r"\\?\").and_then(proto::parse::windows_absolute) {
+        std::borrow::Cow::Owned(root.replace('\\', "/"))
+    } else {
+        std::borrow::Cow::Borrowed(root)
+    };
+    if rest.is_empty() && root.len() == 3 && proto::parse::windows_absolute(&root).is_some() {
+        return root.into_owned();
+    }
     let root = root.trim_end_matches('/');
     if rest.is_empty() { root.to_string() } else { format!("{root}/{rest}") }
 }

@@ -74,9 +74,15 @@ pub fn parse(target: &str, ctx: &ParseContext) -> Option<LinkRef> {
 
     let windows_path = windows_absolute(body)
         .or_else(|| body.strip_prefix('/').and_then(windows_absolute));
+    let windows_workspace = ctx.root.is_some_and(|root| {
+        windows_absolute(root.strip_prefix(r"\\?\").unwrap_or(root)).is_some()
+    });
     let normalized;
     if let Some(path) = windows_path {
         normalized = path.replace('\\', "/");
+        body = &normalized;
+    } else if windows_workspace && !body.starts_with('\\') && body.contains('\\') {
+        normalized = body.replace('\\', "/");
         body = &normalized;
     }
     if let Some(name) = scheme_name(body).filter(|_| windows_path.is_none()) {
@@ -94,7 +100,11 @@ pub fn parse(target: &str, ctx: &ParseContext) -> Option<LinkRef> {
     };
     let path = if path.contains('%') { decode(&path).unwrap_or(path) } else { path };
     let dir = path.len() > 1 && path.ends_with('/');
-    let path = path.trim_end_matches('/');
+    let path = if windows_absolute(&path).is_some() && path.len() == 3 {
+        path.as_str()
+    } else {
+        path.trim_end_matches('/')
+    };
     if path.is_empty() {
         return None;
     }
@@ -226,7 +236,7 @@ fn trim_ascii(s: &str) -> &str {
     s.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n'))
 }
 
-fn windows_absolute(path: &str) -> Option<&str> {
+pub(super) fn windows_absolute(path: &str) -> Option<&str> {
     let bytes = path.as_bytes();
     (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
         && matches!(bytes[2], b'/' | b'\\'))
@@ -248,6 +258,18 @@ fn clean(path: &str) -> bool {
 pub fn inside(path: &str, root: &str) -> Option<String> {
     fn deprivate(p: &str) -> &str {
         p.strip_prefix("/private").unwrap_or(p)
+    }
+    let windows_root = root.strip_prefix(r"\\?\").unwrap_or(root);
+    if windows_absolute(windows_root).is_some() {
+        let windows_path = path.strip_prefix(r"\\?\").unwrap_or(path).replace('\\', "/");
+        let root = windows_root.replace('\\', "/");
+        let root = root.trim_end_matches('/');
+        let prefix = windows_path.get(..root.len())?;
+        if !prefix.eq_ignore_ascii_case(root) {
+            return None;
+        }
+        let rest = &windows_path[root.len()..];
+        return if rest.is_empty() { Some(String::new()) } else { rest.strip_prefix('/').map(str::to_string) };
     }
     let root = deprivate(root).trim_end_matches('/');
     let path = deprivate(path);
@@ -285,17 +307,28 @@ fn infer_home(root: &str) -> Option<&str> {
 }
 
 fn join_normalize(base: &str, rel: &str) -> String {
+    let windows_base = windows_absolute(base.strip_prefix(r"\\?\").unwrap_or(base));
+    let normalized = windows_base.map(|base| base.replace('\\', "/"));
+    let base = normalized.as_deref().unwrap_or(base);
+    let floor = usize::from(windows_base.is_some());
     let mut stack: Vec<&str> = Vec::new();
     for part in base.split('/').chain(rel.split('/')) {
         match part {
             "" | "." => {}
-            ".." => {
+            ".." if stack.len() > floor => {
                 stack.pop();
             }
+            ".." => {}
             p => stack.push(p),
         }
     }
-    format!("/{}", stack.join("/"))
+    if floor == 1 && stack.len() > 1 {
+        stack.join("/")
+    } else if floor == 1 {
+        format!("{}/", stack.join("/"))
+    } else {
+        format!("/{}", stack.join("/"))
+    }
 }
 
 fn hex(c: u8) -> Option<u8> {
@@ -386,6 +419,23 @@ mod tests {
         let r = parse("src/", &chat()).unwrap();
         assert!(r.dir);
         assert_eq!(r.written, "src");
+    }
+
+    #[test]
+    fn windows_workspace_paths_resolve_to_the_file_tree() {
+        let root = r"\\?\F:\Pinwin Studio v2";
+        let ctx = ParseContext { root: Some(root), base_dir: Some(root), ..chat() };
+        for target in [
+            r"f:\pinwin studio v2\00_INBOX\dubbing_samples\",
+            "file:///F:/Pinwin%20Studio%20v2/00_INBOX/dubbing_samples/",
+            r"00_INBOX\dubbing_samples\",
+            r".\00_INBOX\dubbing_samples\",
+        ] {
+            let parsed = parse(target, &ctx).unwrap();
+            assert_eq!(parsed.relative.as_deref(), Some("00_INBOX/dubbing_samples"));
+            assert!(parsed.dir);
+        }
+        assert_eq!(inside("F:/Pinwin Studio v20/file.md", ctx.root.unwrap()), None);
     }
 
     #[test]

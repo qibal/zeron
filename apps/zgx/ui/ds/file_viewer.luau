@@ -44,6 +44,7 @@ export type Props = {
 	on_open_default: ((path: string) -> ())?,
 	openable: (() -> boolean)?,
 	more_menu: ((path: string, kind: "file" | "folder") -> { any })?,
+	media_preview: ((path: string) -> Node?)?,
 	on_retry: ((path: string) -> ())?,
 	on_save: ((path: string, text: string) -> ())?,
 	on_discard: ((path: string) -> ())?,
@@ -1405,6 +1406,12 @@ local function component(props: Props): Node
 		end
 		local doc_: Doc = d
 		local name = base_name(doc_.path)
+		if props.media_preview and (k == "binary" or k == "large") then
+			local preview = props.media_preview(doc_.path)
+			if preview then
+				return preview
+			end
+		end
 		if k == "loading" then
 			return loading()
 		elseif k == "binary" then

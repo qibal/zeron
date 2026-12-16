@@ -8,6 +8,7 @@ local Workspace = require("@app/screens/files/workspace")
 local comments = require("@app/screens/files/comments")
 local prefs = require("@app/screens/settings/prefs")
 local api = require("@app/screens/files/api")
+local Media = require("@app/screens/files/media")
 local paths = require("@app/screens/files/paths")
 
 type Workspace = Workspace.Workspace
@@ -367,6 +368,9 @@ local function folder(w: Workspace, v: View, props: Props, here: () -> Where?): 
 				end),
 			},
 			doc = v.doc,
+			media_preview = function(path: string): Node?
+				return if Media.supports(path) then Media.Player { id = v.id, target = w.target, path = path } else nil
+			end,
 			drafts = w.drafts,
 			places = w.places,
 			root = w.name,

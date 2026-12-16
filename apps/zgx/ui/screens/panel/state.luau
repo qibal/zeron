@@ -2,7 +2,7 @@
 
 local M = {}
 
-export type Kind = "files" | "file" | "terminal" | "plugin" | "browser" | "side_chat" | "subagent"
+export type Kind = "files" | "file" | "terminal" | "plugin" | "browser" | "side_chat" | "subagent" | "turn_edits"
 export type Tab = {
 	id: string,
 	kind: Kind,
@@ -130,6 +130,9 @@ function M.open(key: string, kind: Kind, extra: { [string]: any }?): string
 	if kind == "plugin" and extra then
 		tab.plugin, tab.plugin_kind = extra.plugin, extra.plugin_kind
 		tab.title, tab.icon, tab.data = extra.title, extra.icon, extra.data
+	end
+	if kind == "turn_edits" and extra then
+		tab.data = extra.data
 	end
 	if kind == "browser" and extra then
 		tab.url = extra.url

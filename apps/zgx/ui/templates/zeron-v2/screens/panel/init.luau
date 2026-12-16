@@ -11,6 +11,7 @@ local state = require("@app/screens/panel/state")
 require("@app/screens/panel/lanes_seen")
 local Files = require("@app/screens/files")
 local HostFile = require("@app/screens/panel/host_file")
+local TurnEdits = require("@app/screens/panel/turn_edits")
 local FilePaths = require("@app/screens/files/paths")
 local shell_view: any = nil
 do
@@ -336,6 +337,29 @@ function M.open_file(session: any, path: string, project: any?, at: any?, new_ta
 	end
 end
 
+function M.open_turn_edits(owner: string, ctx: any, reply: string, edits: { any })
+	local k = state.key(owner, nil)
+	if not k then
+		return
+	end
+	local found: string? = nil
+	for _, tab in state.of(k).tabs do
+		if tab.kind == "turn_edits" and tab.data.reply == reply and tab.data.ctx.owner == ctx.owner then
+			found = tab.id
+			break
+		end
+	end
+	if found then
+		state.activate(k, found)
+	else
+		state.open(k, "turn_edits", { data = { ctx = ctx, reply = reply, edits = edits } })
+	end
+	local set_files = (if shell_view then shell_view.set_files else nil) :: ((boolean) -> ())?
+	if set_files then
+		set_files(true)
+	end
+end
+
 function M.open_host_file(owner: string, absolute: string, device: string?, at: any?)
 	local k = if type(owner) == "string" and type(absolute) == "string" and HostFile.whole(absolute) then state.key(owner, nil) else nil
 	if not k then
@@ -502,6 +526,9 @@ function M.tab_menu(tab: Tab): { any }
 end
 
 local function title_of(tab: Tab): (string, boolean)
+	if tab.kind == "turn_edits" then
+		return ui.t("panel.tab.turn_edits"):get(), false
+	end
 	if (tab.kind == "side_chat" or tab.kind == "subagent") and Lanes then
 		return Lanes.title(tab), false
 	end
@@ -1122,6 +1149,9 @@ M.Panel = ui.component(function(props: Props): Node
 	end
 
 	local function body(k: string, tab: Tab): Node
+		if tab.kind == "turn_edits" then
+			return TurnEdits { data = tab.data }
+		end
 		if (tab.kind == "side_chat" or tab.kind == "subagent") and Lanes then
 			return Lanes.Tab { tab = tab }
 		end

@@ -2,6 +2,7 @@
 local ds = require("@ds")
 local FileViewer = require("@ds/file_viewer")
 local api = require("@app/screens/files/api")
+local Media = require("@app/screens/files/media")
 local paths = require("@app/screens/files/paths")
 local Download = require("@app/screens/files/download")
 
@@ -311,6 +312,9 @@ M.Tab = ui.component(function(props: { tab: string, path: string, device: string
 		FileViewer {
 			id = "host-file-viewer",
 			doc = doc,
+			media_preview = function(file: string): Node?
+				return if Media.supports(file) then Media.Player { id = id, target = target, path = file } else nil
+			end,
 			readonly = true,
 			head = "path",
 			limit = LIMIT,

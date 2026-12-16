@@ -71,6 +71,7 @@ export type Props = {
 	sent_pictures: ReplyPicture.Pictures?,
 	open_link: ((target: string) -> ())?,
 	open_path: ((target: string) -> ())?,
+	open_edits: ((reply: string, edits: { any }) -> ())?,
 	path_menu: ((target: string) -> Markdown.LinkMenu?)?,
 	path_tip: ((target: string) -> any?)?,
 	link_owner: (string | () -> string?)?,
@@ -580,6 +581,7 @@ type View = {
 	code: Markdown.Code?,
 	busy: (() -> string)?,
 	open_path: ((target: string) -> ())?,
+	open_edits: ((reply: string, edits: { any }) -> ())?,
 	path_menu: ((target: string) -> Markdown.LinkMenu?)?,
 	path_tip: ((target: string) -> any?)?,
 	open_subagent: ((sub: any) -> ())?,
@@ -1113,6 +1115,85 @@ local function blocks_of(list: () -> { Block }, m: Message, now: () -> Message, 
 	})
 end
 
+type Edit = { path: string, added: number?, removed: number?, patches: { any } }
+
+local function edits_of(message: Message): { Edit }
+	local edits: { Edit } = {}
+	local by_path: { [string]: Edit } = {}
+	local function add(tool: Tool, path: string?, added: number?, removed: number?)
+		if not path or path == "" then
+			return
+		end
+		local edit = by_path[path]
+		if not edit then
+			edit = { path = path, patches = {} }
+			by_path[path] = edit
+			table.insert(edits, edit)
+		end
+		if tool.diff or tool.diff_ref then
+			table.insert(edit.patches, { id = tool.id, diff = tool.diff, diff_ref = tool.diff_ref, stats = tool.stats })
+		end
+		if added then
+			edit.added = (edit.added or 0) + added
+		end
+		if removed then
+			edit.removed = (edit.removed or 0) + removed
+		end
+	end
+	local function collect(tools: { Tool }?)
+		for _, tool in tools or {} do
+			if not tool.live and not tool.failed and (tool.exit_code == nil or tool.exit_code == 0) then
+				if tool.stats and #tool.stats > 0 then
+					for _, stat in tool.stats do
+						add(tool, stat.path, stat.added, stat.removed)
+					end
+				elseif tool.diff and tool.diff.path then
+					add(tool, tool.diff.path, tool.diff.added, tool.diff.removed)
+				elseif tool.kind == "edit" or tool.kind == "write" then
+					add(tool, tool.path or tool.target, tool.added, tool.removed)
+				end
+			end
+		end
+	end
+	local function collect_blocks(blocks: { Block })
+		for _, block in blocks do
+			if block.tools then
+				collect(block.tools)
+			elseif block.blocks then
+				collect_blocks(block.blocks)
+			end
+		end
+	end
+	if message.blocks and #message.blocks > 0 then
+		collect_blocks(message.blocks)
+	else
+		collect(message.tools)
+	end
+	return edits
+end
+
+local function reply_edits(row: State<Message>, view: View?): Node?
+	local open = if view then view.open_edits else nil
+	if not open then
+		return nil
+	end
+	local edits = ui.computed(function(): { Edit }
+		local message = row:get()
+		return if message.streaming then {} else edits_of(message)
+	end)
+	return ui.show(function(): boolean
+		return #edits:get() > 0
+	end, ui.button {
+		label = function(): string
+			return locale.s("ds.transcript.edited_files", { n = tostring(#edits:get()) })
+		end,
+		self = "start",
+		on_click = function()
+			open(row:peek().id, edits:peek())
+		end,
+	})
+end
+
 local function reply(
 	m: Message,
 	row: State<Message>,
@@ -1209,6 +1290,7 @@ local function reply(
 			group = `reply:{m.id}`,
 			track = track(m.id),
 		},
+		reply_edits(row, view),
 		ui.overlay {
 			w_full = true,
 			h = LANE,
@@ -2293,7 +2375,7 @@ local function Transcript(props: Props): Node
 						strip(m, state, hovered),
 						waiting_line(state, props.on_retry, props.turn_state),
 					}
-					else reply(m, state, props.draft, hovered, props.compact, { turn_state = props.turn_state, view = list, offset = offset, at_end = at_end, row = outer, pictures = props.pictures, shown_pictures = props.sent_pictures, open = own.open, owner = own.web_owner, link_menu = own.link_menu, link_chip = own.link_chip, code = own.code, busy = own.busy, open_path = own.open_path, path_menu = own.path_menu, path_tip = own.path_tip, open_subagent = props.on_open_subagent, chat_of = props.chat_of, open_chat = props.open_sender, find = find_for }),
+					else reply(m, state, props.draft, hovered, props.compact, { turn_state = props.turn_state, view = list, offset = offset, at_end = at_end, row = outer, pictures = props.pictures, shown_pictures = props.sent_pictures, open = own.open, owner = own.web_owner, link_menu = own.link_menu, link_chip = own.link_chip, code = own.code, busy = own.busy, open_path = own.open_path, open_edits = own.open_edits, path_menu = own.path_menu, path_tip = own.path_tip, open_subagent = props.on_open_subagent, chat_of = props.chat_of, open_chat = props.open_sender, find = find_for }),
 			},
 		}
 	end
