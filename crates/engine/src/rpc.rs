@@ -821,6 +821,7 @@ pub struct EngineRpc {
     registry: std::sync::Arc<HarnessRegistry>,
     repos: Repos,
     workspace_files: crate::WorkspaceFiles,
+    media_streams: std::sync::Arc<crate::media_streams::MediaStreams>,
     terminals: Terminals,
     remote_terminals: crate::remote_terminals::RemoteTerminals,
     commands: crate::commands::Commands,
@@ -884,6 +885,7 @@ impl EngineRpc {
             registry,
             repos,
             workspace_files,
+            media_streams: Default::default(),
             terminals,
             remote_terminals: Default::default(),
             commands: Default::default(),
@@ -5430,6 +5432,9 @@ impl RpcService for EngineRpc {
                 }
             }
             methods::OPEN_HOST_MEDIA => {
+                if !zeron_rpc::caller().is_local() {
+                    return Err(RpcError::Capability("Media playback is only opened by the local app".into()));
+                }
                 let request: zeron_proto::ReadHostFileRequest = parse_params(params)?;
                 let repos = self.repos.clone();
                 let (file, length, mime) = host_path_blocking("media open timed out", move || {
@@ -5443,6 +5448,9 @@ impl RpcService for EngineRpc {
                 RpcReply::value(&serde_json::json!({ "token": token, "url": url }))
             }
             methods::CLOSE_HOST_MEDIA => {
+                if !zeron_rpc::caller().is_local() {
+                    return Err(RpcError::Capability("Media playback is only closed by the local app".into()));
+                }
                 let token = params.get("token").and_then(serde_json::Value::as_str)
                     .and_then(|token| uuid::Uuid::parse_str(token).ok())
                     .ok_or_else(|| RpcError::BadParams("missing media token".into()))?;

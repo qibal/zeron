@@ -45,6 +45,9 @@ impl EngineRpc {
         let Caller::Agent { chat } = zeron_rpc::caller() else {
             return Ok(params);
         };
+        if method == methods::LIST_HOST_DIRECTORY {
+            return Err(refused("Only a desktop viewer lists a host directory"));
+        }
         if matches!(
             method,
             methods::AWAIT_BACKGROUND
